@@ -8,3 +8,9 @@ Ri3 R example NA
 Ri4 R example NA
 Ri5 R example NA
 Ri6 R example NA
+Di1 D example NA
+Di2 D example NA
+Di3 D example NA
+Di4 D example NA
+Di5 D example NA
+Di6 D example NA

@@ -9,19 +9,27 @@ knows it by.
 | Step | Output key | File |
 |:---|:---|:---|
 | `install` | `ghost_catcher`, `dating` | `software/ghostcatcher/`: GhostCatcher (one for all analyses) |
+| | `convert` | `software/relate_lib/Convert`: the converter of relate_lib (only with `anc` and `mut`) |
+| `convert` | `trees` | `<name>/trees/<C>.trees`: tree sequence with Relate's edge metadata |
 | `labels` | `poplabels` | `<name>/input/poplabels.txt`: GhostCatcher's population labels |
 | | `targets` | `<name>/input/targets.tsv`: the target haplotypes (`haplotype`, `sample`, `population`) |
 | `mask` | `ghost_catcher`, `dating` | `<name>/code/`: GhostCatcher with the regions of `mask_regions` (only with that setting) |
 | `map` | `map` | `<name>/input/map_chr<N>.txt`: genetic map in HapMap's format |
 | `stats` | `tree_stats` | `<name>/stats/<C>/`: GhostCatcher's statistics of the trees (Python pickles) |
 | `em` | `local_ancestry` | `<name>/k<K>/local_ancestry.tsv.gz`: posterior probability of each component (`prob_0`, ...) per target haplotype and window (`haplotype`, `sample`, `population`, `chrom`, `pos`, `cM`) |
-| | `summary` | `<name>/k<K>/summary.tsv`: per component the ancestry proportion with and without the HMM; the HMM's admixture time in generations; the final log-likelihood |
+| | `summary` | `<name>/k<K>/summary.tsv`: per component (and `source`, in supervised mode) the ancestry proportion with and without the HMM, and the expected R²; for the whole run the expected R², the HMM's admixture time in generations and the final log-likelihood |
 | | `coal`, `coal_nohmm` | `<name>/k<K>/coal.txt`, `coal_nohmm.txt`: coalescence rates of each component with each population |
 | | `gamma`, `props`, `tadmix` | `<name>/k<K>/*.npy`: the EM's parameters, also usable as starting values |
 | | `loglikelihood`, `tau` | `<name>/k<K>/loglikelihood.txt`, `tau.txt`: their course over the iterations |
 | | `log` | `<name>/k<K>/ghost_catcher.log`: what the program printed |
 | `dating` | `table` | `<name>/k<K>/dating_<model>.tsv`: admixture times in generations, per left-out jackknife block and for all (`block` = `all`) |
 | | `figure` | `<name>/k<K>/dating_<model>.pdf`: the coancestry curves and the fitted model |
+| `labels`, `rates_stats` | | `<name>/rates/<source>/`: as `labels` and `stats`, for the individuals of a source (supervised mode without `rates`) |
+| `rates` | `coal` | `<name>/rates/<source>/coal.txt`: coalescence rates of the source with each population |
+| | `rates` | `<name>/rates/rates.coal`: the rates of all sources, as used |
+| `cv_stats` | `tree_stats` | `<name>/cv/stats/<C>/`: as `stats`, without the HMM |
+| `cv` | `scores` | `<name>/cv/k<K>.tsv`: components, test chromosome, log-likelihood |
+| `cv_summary` | `table` | `<name>/cv/cross_validation.tsv`: log-likelihood of the test chromosomes per number of components, and its difference from the best |
 
 The step and output key name a file in references from other modules, e.g.
 `@ghostcatcher:labels/<name>:targets` (see [Use as a submodule](submodule.qmd)).
@@ -34,6 +42,15 @@ the model): `@ghostcatcher:em/<name>_k2:local_ancestry`.
   and the order can differ between runs. Compare their coalescence rates with
   the reference populations in `coal.txt`: a ghost component coalesces with
   them later (low rates in the recent epochs).
+  In supervised mode component i is source i of `sources`.
+- **Expected R²** is the squared correlation with the true ancestry of an
+  individual that the posteriors themselves imply. The authors take more than
+  0.7 as confident. It is computed under the fitted model, so it does not
+  show that the model is right. It is `NA` for haploid samples.
+- **Use enough random starts.** On 4 Mb of simulated data, two starts
+  (`n_repeats: 2`) ended in a wrong solution with 27% of the windows correct
+  and still an expected R² of 0.89; ten starts gave 97%. Compare the
+  `log_likelihood` of runs with different `random_seed`: the higher is better.
 - `coal.txt` has Relate's `.coal` format: the populations; the starts of the
   epochs in generations; then per component and population (both numbered
   from 0) the rates.

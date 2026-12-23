@@ -50,7 +50,8 @@ modules:
     analyses:
       - name: genome
         chromosomes: [chr1, chr2]
-        trees: data/{chrom}.trees
+        anc: data/{chrom}.anc.gz
+        mut: data/{chrom}.mut.gz
         genetic_map: data/{chrom}.map
         poplabels: data/poplabels.txt
         targets: [PopA]

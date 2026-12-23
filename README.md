@@ -49,7 +49,8 @@ modules:
     analyses:
       - name: ghosts
         chromosomes: [chr1, chr2]
-        trees: steps/relate/all/{chrom}/all/haplotypes_demog.trees
+        anc: steps/relate/all/{chrom}/all/haplotypes_demog.anc.gz
+        mut: steps/relate/all/{chrom}/all/haplotypes_demog.mut.gz
         genetic_map: data/maps/{chrom}.map
         poplabels: steps/relate/all/chr1/all/haplotypes.poplabels
         targets: [PopA]

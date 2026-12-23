@@ -54,6 +54,10 @@ seaborn-base = "0.13.2.*"
 statsmodels = "0.14.*"
 tqdm = "4.66.5.*"
 tskit = ">=0.5.8,<0.7"
+# to compile the converter of relate_lib, which has no releases or packages
+c-compiler = "*"
+cxx-compiler = "*"
+zlib = "*"
 
 [feature.docs.dependencies]
 quarto = ">=1.7,<2"

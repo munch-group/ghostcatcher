@@ -18,7 +18,8 @@ modules:
     analyses:
       - name: ghosts
         chromosomes: [chr1, chr2]
-        trees: steps/relate/all/{chrom}/all/haplotypes_demog.trees
+        anc: steps/relate/all/{chrom}/all/haplotypes_demog.anc.gz
+        mut: steps/relate/all/{chrom}/all/haplotypes_demog.mut.gz
         genetic_map: data/maps/{chrom}.map
         poplabels: steps/relate/all/chr1/all/haplotypes.poplabels
         targets: [PopA]
@@ -32,12 +33,14 @@ are filled in. The configuration actually used is written to
 
 ## The module's keys
 
-`release` and `analyses` belong to the module; the other keys can also be
+`release`, `relate_lib` and `analyses` belong to the module; the other keys can also be
 given per analysis, which wins.
 
 | Key | Default | Meaning |
 |:---|:---|:---|
-| `num_clusters` | `[2]` | numbers of ancestry components; the EM runs once for each |
+| `num_clusters` | `[2]` | numbers of ancestry components; the EM runs once for each. Only used in unsupervised mode |
+| `hmm` | true | link neighbouring windows with an HMM; `false` treats them as independent (see [Old admixture](#old-admixture)) |
+| `source_individuals` | 5 | individuals per source used to estimate its coalescence rates in supervised mode |
 | `years_per_generation` | 28 | `--ypg`; with `start_time` and `end_time` it sets the epochs in generations |
 | `start_time`, `end_time` | 4.5, 6 | end of the first and start of the last epoch, log10 years; those two epochs are ignored when inferring ancestry |
 | `num_epochs` | 9 | number of epochs |
@@ -50,6 +53,7 @@ given per analysis, which wins.
 | `ghost_catcher_args` | | further options for `ghost_catcher.py` (used for the statistics and the EM) |
 | `dating_args` | | further options for `ld_curve_dating.py` |
 | `release` | v.1.0.0 | the GhostCatcher release: `url`, `sha256`, and `archive`, a copy to use instead of downloading |
+| `relate_lib` | commit 9a7e703 | the version of relate_lib whose converter is built when an analysis has `anc` and `mut`: `url`, `sha256`, `archive` |
 | `resources` | | gwf options per step for all analyses |
 | `analyses` | required | list of analyses, below |
 
@@ -59,20 +63,98 @@ Each analysis:
 |:---|:---|:---|
 | `name` | required | label used in target names and output folders |
 | `chromosomes` | required | chromosomes to analyse together, as named in the files |
-| `trees` | required | tree sequence inferred by Relate, with `{chrom}` for the chromosome |
+| `anc`, `mut` | | Relate's genealogies and mutations (gzipped or not), with `{chrom}` for the chromosome |
+| `trees` | | instead of `anc` and `mut`: tree sequences already made from them with relate_lib's `Convert` |
 | `genetic_map` | required | genetic map in Relate's (position, cM/Mb, cM) or HapMap's format (chromosome first), with `{chrom}` |
 | `poplabels` | required | population labels in Relate's format (`sample population group sex`) or GhostCatcher's (`ID GROUP SAMPLING_TIME INCLUDE`; for ancient samples) |
 | `targets` | required | populations or samples to infer local ancestry in |
-| `references` | all | populations whose coalescences with the targets are used |
+| `references` | all | populations whose coalescences with the targets are used; in supervised mode all but the targets' own |
+| `mode` | `unsupervised` | `unsupervised`, `supervised` or `fixed_proportions`, see [Modes](#modes) |
+| `sources` | | supervised mode: the source populations, one component each |
+| `rates` | estimated | supervised mode: `.coal` file with the coalescence rates of the sources |
+| `proportions` | | fixed_proportions mode: the proportion of each component |
+| `cross_validation` | | `num_clusters` to compare and the `test_chromosomes` to compare them on, see [Number of components](#number-of-components) |
 | `haploid` | false | `poplabels` has a line per haplotype instead of per diploid individual |
 | `genome_build` | | `hg37` or `hg38`: leave out GhostCatcher's centromere, telomere and HLA regions |
 | `mask_regions` | | BED file of regions to leave out, for other genomes |
 
+## Modes
+
+| `mode` | Coalescence rates | Proportions | For |
+|:---|:---|:---|:---|
+| `unsupervised` | estimated | estimated | ghost populations, or sources you do not want to assume |
+| `supervised` | fixed to those of `sources` | estimated | admixture between sampled populations |
+| `fixed_proportions` | estimated | fixed to `proportions` | rare or very old ancestry, whose proportion is known better than it can be estimated |
+
+```yaml
+      - name: hybrids
+        # ... files and targets as usual
+        mode: supervised
+        sources: [PopA, PopB]
+```
+
+In supervised mode the module estimates the rates between each source and
+every reference population from the same trees, over all chromosomes: it runs
+GhostCatcher with one component on `source_individuals` individuals of the
+source. Things to know:
+
+- Sources must be sampled and should not be admixed themselves. A ghost
+  population needs unsupervised mode.
+- The targets' own population is left out of the references by default, and
+  coalescences among the targets are ignored: no source has rates for them.
+- `rates` replaces the estimates by a file, either Relate's `.coal` with rates
+  between named populations, or a `coal.txt` of this module with one component
+  per source in the order of `sources`. The rates are averaged over the
+  epochs of the analysis. Give genome-wide rates: the relate module's
+  `haplotypes_demog.pairwise.coal` are of one chromosome.
+- A rate of 0 would exclude a source wherever there is one coalescence in that
+  epoch. It is replaced by a tenth of the smallest rate, and the log of the
+  `rates` target lists where. If there are many, use fewer epochs or more
+  individuals.
+
+## Old admixture
+
+The authors recommend switching the HMM off in unsupervised runs on
+admixture more than about 1,000 generations ago (11,000 years at 11 years per
+generation), when the tracts are too short to link windows:
+
+```yaml
+        hmm: false
+```
+
+`summary.tsv` then has no admixture time, but `dating` still works. The authors
+advise caution with dates over 2,500 generations.
+
+## Number of components
+
+The likelihood of the data used for the fit always grows with the number of
+components. To compare numbers of components, fit them without some
+chromosomes and compute the likelihood of those:
+
+```yaml
+        cross_validation:
+          num_clusters: [1, 2, 3, 4]
+          test_chromosomes: [chr1]
+```
+
+This runs without the HMM, as in the paper, and writes
+`cv/cross_validation.tsv`. The authors choose conservatively, mostly two
+components: a small gain is no evidence for another population.
+
+It needs data. In simulations with 30% ghost ancestry, a fit on 32 Mb found
+two components clearly better than one, but a fit on 4 Mb (the example in
+this repository) preferred one, because the rates were too uncertain.
+
 ## What to know about the input
 
-- **Trees must come from Relate**, converted with `RelateFileFormats --mode
-  ConvertToTreeSequence` (what the relate module's `trees` step does).
-  GhostCatcher reads the number of mutations from Relate's edge metadata.
+- **Trees must come from Relate.** Give the `.anc` and `.mut` files (the relate
+  module's `popsize` step), which the `convert` step converts with
+  [relate_lib](https://github.com/leospeidel/relate_lib). The relate module's
+  `.trees` files do not work: they come from Relate's own converter, which
+  leaves out the edge metadata GhostCatcher reads.
+- **Choose references for the question.** The authors leave recently admixed
+  populations out of the references. Leave out relatives of a suspected ghost
+  too, if you want to know whether it is found without them.
 - **Poplabels** list the samples of the trees in their order. After the
   relate module, use its `haplotypes.poplabels`, which lists the samples left
   after `populations` and `exclude_samples`. References must be in the same
@@ -83,7 +165,8 @@ Each analysis:
 - **The time range suits humans.** The defaults cover 32,000 to 1,000,000
   years, at 28 years per generation about 1,100 to 36,000 generations. For
   another species, set `years_per_generation`, `start_time` and `end_time`
-  to cover the split between the ghost and the sampled populations.
+  to cover the split between the ghost and the sampled populations. The
+  authors choose the range for each question, with 20 epochs.
 - **Regions to leave out:** without `genome_build` or `mask_regions`
   nothing but the filter on recombination rate removes centromeres and the
   MHC. Trees up to about 1 Mb from a region are left out too.
@@ -102,11 +185,14 @@ module-wide or per analysis; the analysis's own win:
       stats: {memory: 64g, walltime: "48:00:00"}
 ```
 
-The steps are `install`, `labels`, `mask`, `map`, `stats`, `em` and `dating`.
+The steps are `install`, `convert`, `labels`, `mask`, `map`, `stats`, `em` and
+`dating`; in supervised mode also `rates_stats` and `rates`, and with
+`cross_validation` `cv_stats`, `cv` and `cv_summary`.
 GhostCatcher uses one core. The time and memory of `stats` and `em` grow with
 the number of target haplotypes; the defaults are guesses, so try a small
 chromosome first. `install` downloads from GitHub: where jobs have no
-network, save the archive as `downloads/GhostCatcher-v.1.0.0.tar.gz` first.
+network, save the archives first, as
+`downloads/GhostCatcher-v.1.0.0.tar.gz` and `downloads/relate_lib-9a7e703.tar.gz`.
 
 ## Other keys of a module section
 

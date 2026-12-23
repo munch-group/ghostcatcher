@@ -5,9 +5,10 @@ summary: ghost admixture and local ancestry from Relate genealogies with GhostCa
 tasks: [ghost admixture, ghost introgression, archaic introgression, local ancestry, admixture dating, admixture proportions, coalescence rates, GhostCatcher, GhostBuster]
 status: new
 inputs:
-  - per-chromosome ({chrom}) tree sequences inferred by Relate (the relate module's trees) and genetic maps (Relate's or HapMap's format)
+  - per-chromosome ({chrom}) .anc and .mut files of Relate (the relate module's popsize step; its .trees files do not work) and genetic maps (Relate's or HapMap's format)
   - poplabels; target populations or samples; optional reference populations and BED file of regions to leave out
 outputs:
-  - "steps/ghostcatcher/<analysis>/k<K>/: local_ancestry.tsv.gz (posterior per haplotype and window), summary.tsv (proportions, admixture time), coal.txt (coalescence rates per component), dating_<model>.tsv"
-settings: [targets, references, num_clusters, years_per_generation, start_time, end_time, masking_threshold, mask_regions, dating]
-notes: Relate trees only (GhostCatcher reads Relate's edge metadata), and the genetic map must vary along the chromosome. The time range defaults suit humans. No ghost reference genome is needed. Tested on simulated data and GhostCatcher's human example, not yet on a real non-human data set.
+  - "steps/ghostcatcher/<analysis>/k<K>/: local_ancestry.tsv.gz (posterior per haplotype and window), summary.tsv (proportions, expected R2, admixture time), coal.txt (coalescence rates per component), dating_<model>.tsv"
+  - "steps/ghostcatcher/<analysis>/cv/cross_validation.tsv: held-out likelihood per number of components (optional)"
+settings: [targets, references, mode, sources, num_clusters, hmm, cross_validation, years_per_generation, start_time, end_time, masking_threshold, mask_regions, dating]
+notes: Relate trees only (GhostCatcher reads Relate's edge metadata), and the genetic map must vary along the chromosome. The time range defaults suit humans. Unsupervised (ghost sources), supervised (sampled sources) and fixed-proportion modes. No ghost reference genome is needed. Tested on simulated data and GhostCatcher's human example, not yet on a real non-human data set.

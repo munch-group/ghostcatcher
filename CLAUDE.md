@@ -54,11 +54,25 @@ Checked in the source of v.1.0.0; check again when moving to a new release.
   with strings), hence the placeholder row.
 - `ld_curve_dating.py` finds files by a glob that confuses haplotypes 2 and
   12, and averages haplotypes in place (see scripts/dating.py).
+- Relate's own `RelateFileFormats` writes trees without the edge metadata
+  GhostCatcher reads; relate_lib's `Convert` writes it. relate_lib has no
+  releases, hence a commit, and its CMake build runs tests, hence
+  scripts/build_convert.sh.
+- With `--hmm False` the genetic positions it writes are window counts:
+  collect.py takes cM from the map instead. The admixture time means nothing.
+- `--load_gamma` alone does not fix the rates: the last iteration estimates
+  them again without `--force_relate_gammas True`.
+- It cannot read its own .coal files (`inf` at the end of the epochs), a
+  missing rate (nan) makes the likelihood nan, and a rate of 0 excludes a
+  component; its EM writes such zeros as 1e-17. `prepare.py rates` handles all.
+- The targets' population is always among the references of a run. In
+  supervised mode its rates are 0 and `--ignore_coal_between_targets` is set.
 - On a NaN likelihood it starts pdb: stdin is /dev/null, so the job fails.
 
 data/example/truth.tsv.gz has the true ancestry of the example: compare
-`local_ancestry.tsv.gz` with it after changing the inference (AUC 0.99 when
-the module was made).
+`local_ancestry.tsv.gz` with it after changing the inference (AUC 0.97 for
+`ghost`, 1.00 for `sampled` when supervised mode was added). The example is
+too small for reliable dates, or for the cross-validation to find the ghost.
 
 ## Checks
 

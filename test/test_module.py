@@ -41,7 +41,7 @@ def allow_dirty(monkeypatch):
 
 EXAMPLE = ROOT / "data/example"
 PREPARE = ROOT / "scripts/prepare.py"
-FILE_KEYS = ("trees", "genetic_map", "poplabels", "mask_regions")
+FILE_KEYS = ("anc", "mut", "trees", "genetic_map", "poplabels", "mask_regions")
 
 
 def example_section():
@@ -61,7 +61,8 @@ def one_analysis(**changes):
     analysis = {
         "name": "a",
         "chromosomes": ["chr1"],
-        "trees": str(EXAMPLE / "{chrom}.trees"),
+        "anc": str(EXAMPLE / "{chrom}.anc.gz"),
+        "mut": str(EXAMPLE / "{chrom}.mut.gz"),
         "genetic_map": str(EXAMPLE / "{chrom}.map"),
         "poplabels": str(EXAMPLE / "poplabels.txt"),
         "targets": ["T"],
@@ -95,11 +96,18 @@ def test_example_config_is_valid():
 def test_targets_are_prefixed_and_write_under_output_dir(tmp_path):
     gwf, targets = build(tmp_path)
     assert set(targets) == set(ENTRY.STEPS)
+    both = [f"mod_{step}_{name}_{chrom}" for step in ("convert", "map", "stats")
+            for name in ("ghost", "sampled") for chrom in ("chr1", "chr2")]
     assert set(gwf.targets) == {
-        "mod_install", "mod_labels_example", "mod_mask_example",
-        "mod_map_example_chr1", "mod_map_example_chr2",
-        "mod_stats_example_chr1", "mod_stats_example_chr2",
-        "mod_em_example_k2", "mod_dating_example_k2_1date"}
+        *both, "mod_install", "mod_install_relate_lib",
+        "mod_labels_ghost", "mod_mask_ghost", "mod_em_ghost_k2", "mod_dating_ghost_k2_1date",
+        "mod_cv_stats_ghost_chr1", "mod_cv_stats_ghost_chr2",
+        "mod_cv_ghost_k1", "mod_cv_ghost_k2", "mod_cv_ghost_k3", "mod_cv_summary_ghost",
+        "mod_labels_sampled", "mod_labels_sampled_R", "mod_labels_sampled_D",
+        "mod_rates_stats_sampled_R_chr1", "mod_rates_stats_sampled_R_chr2",
+        "mod_rates_stats_sampled_D_chr1", "mod_rates_stats_sampled_D_chr2",
+        "mod_rates_sampled_R", "mod_rates_sampled_D", "mod_rates_sampled",
+        "mod_em_sampled_k2", "mod_dating_sampled_k2_1date"}
     for target in gwf.targets.values():
         for path in target.flattened_outputs():
             assert (tmp_path / path).resolve().is_relative_to((tmp_path / "steps/mod").resolve())
@@ -165,6 +173,54 @@ def test_regions_to_leave_out(tmp_path):
     assert "--genome-build custom" in targets["dating"][0].spec
 
 
+def test_trees_replace_anc_and_mut(tmp_path):
+    gwf, targets = build(tmp_path, one_analysis(anc=None, mut=None, trees="{chrom}.trees"))
+    assert "convert" not in targets and len(targets["install"]) == 1
+    assert targets["stats"][0].inputs["trees"] == "chr1.trees"
+
+
+def test_supervised_mode(tmp_path):
+    gwf, targets = build(tmp_path / "estimated", one_analysis(
+        mode="supervised", sources=["R", "D"], num_clusters=[2, 3]))
+    assert len(targets["em"]) == 1
+    rates = targets["rates"][-1].outputs["rates"]
+    for target in targets["stats"] + targets["em"]:
+        assert f"--load_gamma {rates} " in target.spec and target.inputs["rates"] == rates
+        assert "--groups R D --force_relate_gammas True" in target.spec
+        assert "--ignore_coal_between_targets True" in target.spec
+    for target in targets["rates_stats"]:
+        assert "--load_gamma" not in target.spec
+    assert "--targets D --limit 5 --without T" in targets["labels"][-1].spec
+    assert "--sources R D" in targets["em"][0].spec
+    gwf, targets = build(tmp_path / "given", one_analysis(
+        mode="supervised", sources=["R", "D"], rates="my.coal"))
+    assert "rates_stats" not in targets and len(targets["rates"]) == 1
+    assert targets["rates"][0].inputs["rates"] == ["my.coal"]
+
+
+def test_fixed_proportions(tmp_path):
+    gwf, targets = build(tmp_path, one_analysis(
+        mode="fixed_proportions", proportions=[0.7, 0.2, 0.1]))
+    assert "mod_em_a_k3" in gwf.targets
+    assert "--load_props '0.7 0.2 0.1'" in targets["em"][0].spec
+    assert "--load_props" not in targets["stats"][0].spec
+
+
+def test_without_hmm(tmp_path):
+    validation = {"num_clusters": [2, 3], "test_chromosomes": ["chr2"]}
+    changes = {"chromosomes": ["chr1", "chr2"], "cross_validation": validation}
+    gwf, targets = build(tmp_path / "off", one_analysis(hmm=False, **changes))
+    assert "cv_stats" not in targets
+    for target in targets["stats"] + targets["em"] + targets["cv"]:
+        assert "--hmm False" in target.spec
+    assert "--no-hmm" in targets["em"][0].spec
+    gwf, targets = build(tmp_path / "on", one_analysis(**changes))
+    assert len(targets["cv_stats"]) == 2
+    for target in targets["stats"] + targets["em"]:
+        assert "--hmm False" not in target.spec and "--no-hmm" not in target.spec
+    assert "--hmm False" in targets["cv"][0].spec
+
+
 def test_no_dating(tmp_path):
     gwf, targets = build(tmp_path, one_analysis(dating=[]))
     assert "dating" not in targets
@@ -177,7 +233,17 @@ def test_no_dating(tmp_path):
     ({"num_clusters": [2, 2]}, "num_clusters must be unique"),
     ({"start_time": 6}, "start_time must be"),
     ({"genome_build": "hg38", "mask_regions": "x.bed"}, "not both"),
-    ({"chromosomes": ["chr1", "chr2"], "trees": "one.trees"}, "trees needs {chrom}"),
+    ({"chromosomes": ["chr1", "chr2"], "anc": "one.anc"}, "anc needs {chrom}"),
+    ({"trees": "x.trees"}, "not both"),
+    ({"mut": None}, "both anc and mut"),
+    ({"mode": "supervised"}, "needs sources"),
+    ({"sources": ["R", "D"]}, "sources is for mode: supervised"),
+    ({"mode": "fixed_proportions"}, "needs proportions"),
+    ({"mode": "fixed_proportions", "proportions": [0.5, 0.4]}, "sum to 1"),
+    ({"cross_validation": {"num_clusters": [2, 3], "test_chromosomes": ["chr1"]}},
+     "besides the test_chromosomes"),
+    ({"cross_validation": {"num_clusters": [2, 3], "test_chromosomes": ["chr9"]}},
+     "not in chromosomes: chr9"),
 ])
 def test_bad_configuration_is_rejected(tmp_path, changes, message):
     with pytest.raises(gm.ConfigError, match=message):
@@ -229,6 +295,61 @@ def test_select_targets_and_references():
         prepare.select(rows, ["nobody"], None)
     with pytest.raises(SystemExit, match="no reference"):
         prepare.select(rows, ["A"], ["A"])
+
+
+def test_select_source_individuals():
+    rows = [("a", "A", "0", True), ("b", "B", "0", True), ("c", "B", "0", True),
+            ("d", "T", "0", True), ("e", "B", "0", True)]
+    out, chosen = prepare.select(rows, ["B"], None, ["T", "b"], 1)
+    assert chosen == [2] and [r[3] for r in out] == [1, 0, 1, 0, 1]
+    # the targets themselves are not left out
+    out, chosen = prepare.select(rows, ["T"], None, ["T"])
+    assert chosen == [3] and [r[3] for r in out] == [1, 1, 1, 1, 1]
+    with pytest.raises(SystemExit, match="no samples of T"):
+        prepare.select(rows, ["T"], None, ["d"])
+
+
+def test_regrid_averages_over_time():
+    inf_epochs = [0, 10, 20]
+    assert prepare.regrid([1, 2, 3], inf_epochs, inf_epochs) == [1, 2, 3]
+    assert prepare.regrid([1, 2, 3], inf_epochs, [0, 15, 25]) == pytest.approx(
+        [(10 * 1 + 5 * 2) / 15, (5 * 2 + 5 * 3) / 10, 3])
+    assert prepare.regrid([float("nan"), 2, 3], inf_epochs, [0, 15, 25])[0] == 2
+
+
+def _rates(tmp_path, coal):
+    (tmp_path / "in.coal").write_text(coal)
+    (tmp_path / "labels.txt").write_text(
+        "ID GROUP SAMPLING_TIME INCLUDE\nr R 0 1\nd D 0 1\nt T 0 1\n")
+    (tmp_path / "targets.tsv").write_text(
+        "haplotype\tsample\tpopulation\n4\tt\tT\n5\tt\tT\n")
+    done = subprocess.run(
+        [sys.executable, str(PREPARE), "rates", str(tmp_path / "labels.txt"),
+         str(tmp_path / "targets.tsv"), str(tmp_path / "out.coal"), "--sources", "R", "D",
+         "--years-per-generation", "10", "--start-time", "3", "--end-time", "5",
+         "--num-epochs", "4", "--file", str(tmp_path / "in.coal")],
+        capture_output=True, text=True)
+    if done.returncode:
+        return done.stderr
+    names, epochs, *lines = (tmp_path / "out.coal").read_text().splitlines()
+    return names, epochs, {tuple(v.split()[:2]): [float(x) for x in v.split()[2:]]
+                           for v in lines}
+
+
+def test_rates_from_relate_and_ghostcatcher(tmp_path):
+    relate = ("D R\n0 100 1000 10000 \n0 0 9 1 2 3\n0 1 9 4 1e-17 6\n1 0 9 4 5 6\n1 1 9 7 8 9\n")
+    names, epochs, table = _rates(tmp_path, relate)
+    assert names == "D R T"
+    # what ghost_catcher.py makes of the line of epochs
+    assert [float(e) for e in epochs.split(" ")[:-1]] == pytest.approx([0, 100, 1000, 10000])
+    assert table["1", "0"] == pytest.approx([9, 4, 5, 6])   # R with D
+    assert table["0", "0"] == pytest.approx([9, 1, 2, 3])
+    assert table["0", "1"] == pytest.approx([9, 4, 0.1, 6])  # no rate of 0
+    assert table["1", "2"] == [0, 0, 0, 0]  # the targets' own population
+    # component 0 is the first source, R
+    components = "D R\n0 100 1000 10000 inf \n0 0 9 4 5 6\n0 1 9 7 8 9\n1 0 9 1 2 3\n1 1 9 4 1 6\n"
+    assert _rates(tmp_path, components)[2]["1", "0"] == pytest.approx([9, 4, 5, 6])
+    assert "no rates of source R" in _rates(tmp_path, relate.replace("D R", "D Q"))
 
 
 def test_genetic_map_formats(tmp_path):
