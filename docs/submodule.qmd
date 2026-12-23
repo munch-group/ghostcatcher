@@ -1,0 +1,106 @@
+---
+title: Use as a submodule
+---
+
+A parent project combines modules by adding them as git submodules and listing
+them in its own `analyses.yml`. All targets end up in one gwf workflow, so gwf
+works out the dependencies between modules from the files they declare.
+
+What this looks like in practice (adding a module with `pixi run add-module`,
+its entry in `analyses.yml`, running and updating it) is shown in the
+project guide's
+[Workflows and analysis modules](https://munch-group.github.io/project-guide/guides/workflows.html).
+A new parent project is easiest made from the
+[munch-group-project](https://github.com/munch-group/munch-group-project)
+template, which sets up everything listed below (see the guide's
+[Start your project](https://munch-group.github.io/project-guide/guides/start_project.html)).
+[relate1Kgenomes](https://github.com/munch-group/relate1Kgenomes) and
+[baboon-itrails](https://github.com/munch-group/baboon-itrails) are complete
+examples. The rest of this page is what the parent needs underneath.
+
+## Add the module
+
+```{.bash filename="Terminal"}
+git submodule add https://github.com/munch-group/ghostcatcher.git modules/ghostcatcher
+cd modules/ghostcatcher && git checkout v1.0.0 && cd ../..   # a released version
+git add .gitmodules modules/ghostcatcher
+git commit -m "Add ghostcatcher v1.0.0"
+```
+
+The parent's commit records the module's exact commit: that is what makes the
+project's results reproducible. Use released versions (tags) where you can.
+
+## The parent project
+
+The parent needs, at its root:
+
+- `workflow.py` and `_gwfmodule.py`: copy them from this module (they belong
+  to the module template, and are the same in every module);
+- `.gwfconf.json` with `"use_spec_hashes": true`, and a `.gitignore` that
+  ignores `steps/` and `.gwf/` (copy both from this module);
+- a `pixi.toml` whose default environment has `gwf` and `pyyaml`: this is the
+  Python that imports the modules' `*_workflow.py` files;
+- `analyses.yml`, listing the modules.
+
+```yaml
+account: my-project
+modules:
+  ghostcatcher:
+    path: modules/ghostcatcher
+    analyses:
+      - name: genome
+        chromosomes: [chr1, chr2]
+        trees: data/{chrom}.trees
+        genetic_map: data/{chrom}.map
+        poplabels: data/poplabels.txt
+        targets: [PopA]
+  downstream:
+    path: modules/other-module
+    analyses:
+      - name: from_ghostcatcher
+        table: "@ghostcatcher:em/genome_k2:local_ancestry"
+```
+
+Then:
+
+```{.bash filename="Terminal"}
+pixi run python _gwfmodule.py install-envs   # every module's tool environment
+pixi run gwf run
+```
+
+## References to other modules' outputs
+
+A string value starting with `@` refers to outputs of a module listed
+**earlier** in the file:
+
+| Reference | Value |
+|:---|:---|
+| `@module:step` | list of all outputs of the step's targets |
+| `@module:step:output` | list of that named output of each of the step's targets |
+| `@module:step/analysis:output` | that one file, as a string |
+
+`@@` stands for a literal `@`. For wiring that this cannot express, call the
+modules' `build()` from Python instead: `workflow_from_yaml` in
+`_gwfmodule.py` shows how, and `build()` returns the targets by step.
+
+## Several uses of one module
+
+The same module can appear under several keys (with different
+configurations); the key prefixes the target names and is the default output
+folder, so the uses do not collide.
+
+## Updating the module
+
+```{.bash filename="Terminal"}
+cd modules/ghostcatcher
+git fetch --tags && git checkout v1.1.0
+cd ../..
+pixi run python _gwfmodule.py install-envs
+pixi run gwf status        # see what the update makes rerun
+git commit -am "Update ghostcatcher to v1.1.0"
+```
+
+Change the module itself in its own repository (or on a branch inside the
+submodule), release it, and then update the parent. While the submodule has
+uncommitted changes, the workflow refuses to run unless `GWF_ALLOW_DIRTY=1`
+is set (see [Reproducibility](reproducibility.qmd)).

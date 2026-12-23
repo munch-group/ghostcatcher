@@ -1,0 +1,13 @@
+# What this module does, for the module catalogue that tells Claude (and
+# people) which module to use for a task. Keep it in step with SCHEMA and
+# docs/ when the module changes; the version comes from pixi.toml.
+summary: ghost admixture and local ancestry from Relate genealogies with GhostCatcher
+tasks: [ghost admixture, ghost introgression, archaic introgression, local ancestry, admixture dating, admixture proportions, coalescence rates, GhostCatcher, GhostBuster]
+status: new
+inputs:
+  - per-chromosome ({chrom}) tree sequences inferred by Relate (the relate module's trees) and genetic maps (Relate's or HapMap's format)
+  - poplabels; target populations or samples; optional reference populations and BED file of regions to leave out
+outputs:
+  - "steps/ghostcatcher/<analysis>/k<K>/: local_ancestry.tsv.gz (posterior per haplotype and window), summary.tsv (proportions, admixture time), coal.txt (coalescence rates per component), dating_<model>.tsv"
+settings: [targets, references, num_clusters, years_per_generation, start_time, end_time, masking_threshold, mask_regions, dating]
+notes: Relate trees only (GhostCatcher reads Relate's edge metadata), and the genetic map must vary along the chromosome. The time range defaults suit humans. No ghost reference genome is needed. Tested on simulated data and GhostCatcher's human example, not yet on a real non-human data set.

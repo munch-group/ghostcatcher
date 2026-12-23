@@ -1,0 +1,117 @@
+---
+title: Configuration
+---
+
+The workflow is configured in `analyses.yml`. The same file format serves a
+standalone run of this module and a parent project combining several modules:
+
+```yaml
+account: my-slurm-account        # optional: Slurm account for every target
+defaults: {walltime: "02:00:00"} # optional: gwf options for every target
+
+modules:
+  ghostcatcher:                 # key: prefixes every target name
+    path: .                      # the module's folder
+    output_dir: steps/ghostcatcher  # optional, default steps/<key>
+    # the module's own configuration:
+    years_per_generation: 11
+    analyses:
+      - name: ghosts
+        chromosomes: [chr1, chr2]
+        trees: steps/relate/all/{chrom}/all/haplotypes_demog.trees
+        genetic_map: data/maps/{chrom}.map
+        poplabels: steps/relate/all/chr1/all/haplotypes.poplabels
+        targets: [PopA]
+```
+
+Paths are relative to the folder holding `analyses.yml`. The configuration is
+checked against `SCHEMA` in `ghostcatcher_workflow.py` when the workflow is
+defined: unknown keys, missing keys and wrong types are errors, and defaults
+are filled in. The configuration actually used is written to
+`<output_dir>/config.yml`.
+
+## The module's keys
+
+`release` and `analyses` belong to the module; the other keys can also be
+given per analysis, which wins.
+
+| Key | Default | Meaning |
+|:---|:---|:---|
+| `num_clusters` | `[2]` | numbers of ancestry components; the EM runs once for each |
+| `years_per_generation` | 28 | `--ypg`; with `start_time` and `end_time` it sets the epochs in generations |
+| `start_time`, `end_time` | 4.5, 6 | end of the first and start of the last epoch, log10 years; those two epochs are ignored when inferring ancestry |
+| `num_epochs` | 9 | number of epochs |
+| `masking_threshold` | 0.5 | fraction of trees left out, those with the highest local recombination rate |
+| `window_size` | 10000 | distance between the positions analysed (`--force_build`) |
+| `num_iters` | 200 | iterations of the EM |
+| `n_repeats` | 20 | random starts of the EM; the best is continued |
+| `random_seed` | 2 | `--seed` |
+| `dating` | `[1date]` | admixture models to date: `1date`, `2date`, `continuous`; `[]` for none |
+| `ghost_catcher_args` | | further options for `ghost_catcher.py` (used for the statistics and the EM) |
+| `dating_args` | | further options for `ld_curve_dating.py` |
+| `release` | v.1.0.0 | the GhostCatcher release: `url`, `sha256`, and `archive`, a copy to use instead of downloading |
+| `resources` | | gwf options per step for all analyses |
+| `analyses` | required | list of analyses, below |
+
+Each analysis:
+
+| Key | Default | Meaning |
+|:---|:---|:---|
+| `name` | required | label used in target names and output folders |
+| `chromosomes` | required | chromosomes to analyse together, as named in the files |
+| `trees` | required | tree sequence inferred by Relate, with `{chrom}` for the chromosome |
+| `genetic_map` | required | genetic map in Relate's (position, cM/Mb, cM) or HapMap's format (chromosome first), with `{chrom}` |
+| `poplabels` | required | population labels in Relate's format (`sample population group sex`) or GhostCatcher's (`ID GROUP SAMPLING_TIME INCLUDE`; for ancient samples) |
+| `targets` | required | populations or samples to infer local ancestry in |
+| `references` | all | populations whose coalescences with the targets are used |
+| `haploid` | false | `poplabels` has a line per haplotype instead of per diploid individual |
+| `genome_build` | | `hg37` or `hg38`: leave out GhostCatcher's centromere, telomere and HLA regions |
+| `mask_regions` | | BED file of regions to leave out, for other genomes |
+
+## What to know about the input
+
+- **Trees must come from Relate**, converted with `RelateFileFormats --mode
+  ConvertToTreeSequence` (what the relate module's `trees` step does).
+  GhostCatcher reads the number of mutations from Relate's edge metadata.
+- **Poplabels** list the samples of the trees in their order. After the
+  relate module, use its `haplotypes.poplabels`, which lists the samples left
+  after `populations` and `exclude_samples`. References must be in the same
+  trees as the targets, so run Relate on them together (`populations: null`).
+- **The genetic map must vary.** GhostCatcher ranks trees by local
+  recombination rate and drops those with the lowest; a uniform map leaves
+  none, and the `map` step refuses it.
+- **The time range suits humans.** The defaults cover 32,000 to 1,000,000
+  years, at 28 years per generation about 1,100 to 36,000 generations. For
+  another species, set `years_per_generation`, `start_time` and `end_time`
+  to cover the split between the ghost and the sampled populations.
+- **Regions to leave out:** without `genome_build` or `mask_regions`
+  nothing but the filter on recombination rate removes centromeres and the
+  MHC. Trees up to about 1 Mb from a region are left out too.
+- **Chromosomes** without a number in their name (chrX) get one from 101 on
+  inside GhostCatcher; the output has the names. All chromosomes of an
+  analysis share one `poplabels`, so give chrX its own analysis when males
+  are haploid in it (`haploid: true`).
+
+## Resources
+
+Every step takes gwf options (`cores`, `memory`, `walltime`, `account`, ...),
+module-wide or per analysis; the analysis's own win:
+
+```yaml
+    resources:
+      stats: {memory: 64g, walltime: "48:00:00"}
+```
+
+The steps are `install`, `labels`, `mask`, `map`, `stats`, `em` and `dating`.
+GhostCatcher uses one core. The time and memory of `stats` and `em` grow with
+the number of target haplotypes; the defaults are guesses, so try a small
+chromosome first. `install` downloads from GitHub: where jobs have no
+network, save the archive as `downloads/GhostCatcher-v.1.0.0.tar.gz` first.
+
+## Other keys of a module section
+
+| Key | Meaning |
+|:---|:---|
+| `path` | folder of the module |
+| `output_dir` | folder for all of the module's output, default `steps/<key>` |
+| `run_prefix` | replaces the command that runs tools in the module's pixi `tool` environment, e.g. `""` to use the programs on `PATH` (not reproducible) |

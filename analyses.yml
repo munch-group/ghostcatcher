@@ -1,0 +1,36 @@
+# Analyses run by the standalone workflow (`gwf run` in this folder).
+#
+# A parent project lists this module in its own analyses.yml in the same way,
+# with `path` pointing at the submodule (e.g. modules/ghostcatcher).
+# Paths are relative to the folder holding this file.
+
+# Slurm account for every target (leave empty to run locally)
+account:
+
+modules:
+  # The key ("ghostcatcher") prefixes every target name.
+  ghostcatcher:
+    path: .
+    output_dir: steps/ghostcatcher
+
+    # --- the module's own configuration (see SCHEMA in ghostcatcher_workflow.py) ---
+    analyses:
+      # Simulated example data (data/README.md): small enough for a laptop.
+      - name: example
+        chromosomes: [chr1, chr2]
+        trees: data/example/{chrom}.trees
+        genetic_map: data/example/{chrom}.map
+        poplabels: data/example/poplabels.txt
+        targets: [T]
+        mask_regions: data/example/regions.bed
+        num_clusters: [2]
+        dating: [1date]
+        n_repeats: 5
+        num_iters: 50
+        # small jobs: no more than a laptop (or a CI runner) has
+        resources:
+          labels: {memory: 1g, walltime: "00:10:00"}
+          map: {memory: 1g, walltime: "00:10:00"}
+          stats: {memory: 2g, walltime: "00:20:00"}
+          em: {memory: 2g, walltime: "00:20:00"}
+          dating: {memory: 2g, walltime: "00:20:00"}

@@ -1,0 +1,10 @@
+# Changes here will be overwritten by Copier; do not edit by hand.
+_commit: v1.2.2
+_src_path: gh:munch-group/munch-group-tool
+author_email: kaspermunch@birc.au.dk
+author_name: Kasper Munch
+copyright_year: '2026'
+description: Ghost admixture and local ancestry from Relate genealogies with GhostCatcher
+package_name: ghostcatcher
+project_name: ghostcatcher
+smoke_in_ci: true
