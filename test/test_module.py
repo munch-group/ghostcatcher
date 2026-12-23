@@ -96,16 +96,15 @@ def test_example_config_is_valid():
 def test_targets_are_prefixed_and_write_under_output_dir(tmp_path):
     gwf, targets = build(tmp_path)
     assert set(targets) == set(ENTRY.STEPS)
-    both = [f"mod_{step}_{name}_{chrom}" for step in ("convert", "map", "stats")
-            for name in ("ghost", "sampled") for chrom in ("chr1", "chr2")]
+    per_chromosome = [f"mod_{step}_{name}" for step in ("convert", "map", "stats")
+                      for name in ("ghost_chr1", "ghost_chr2", "sampled_chr1")]
     assert set(gwf.targets) == {
-        *both, "mod_install", "mod_install_relate_lib",
+        *per_chromosome, "mod_install", "mod_install_relate_lib",
         "mod_labels_ghost", "mod_mask_ghost", "mod_em_ghost_k2", "mod_dating_ghost_k2_1date",
         "mod_cv_stats_ghost_chr1", "mod_cv_stats_ghost_chr2",
-        "mod_cv_ghost_k1", "mod_cv_ghost_k2", "mod_cv_ghost_k3", "mod_cv_summary_ghost",
+        "mod_cv_ghost_k1", "mod_cv_ghost_k2", "mod_cv_summary_ghost",
         "mod_labels_sampled", "mod_labels_sampled_R", "mod_labels_sampled_D",
-        "mod_rates_stats_sampled_R_chr1", "mod_rates_stats_sampled_R_chr2",
-        "mod_rates_stats_sampled_D_chr1", "mod_rates_stats_sampled_D_chr2",
+        "mod_rates_stats_sampled_R_chr1", "mod_rates_stats_sampled_D_chr1",
         "mod_rates_sampled_R", "mod_rates_sampled_D", "mod_rates_sampled",
         "mod_em_sampled_k2", "mod_dating_sampled_k2_1date"}
     for target in gwf.targets.values():
