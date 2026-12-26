@@ -86,6 +86,41 @@ Each analysis:
 | `supervised` | fixed to those of `sources` | estimated | admixture between sampled populations |
 | `fixed_proportions` | estimated | fixed to `proportions` | rare or very old ancestry, whose proportion is known better than it can be estimated |
 
+GhostCatcher describes each ancestry component by its coalescence rates with
+the reference populations through time, and gives each stretch of a target's
+genome to the component whose rates fit its genealogy best. The modes differ
+in where those rates come from.
+
+### Unsupervised
+
+The rates and the proportions of the components are both learned from the
+targets' genealogies, from `n_repeats` random starts. No source is named: you
+give the number of components in `num_clusters`.
+
+```yaml
+      - name: ghosts
+        # ... files and targets as usual
+        num_clusters: [2]        # mode: unsupervised is the default
+```
+
+Use it to
+
+- look for admixture from a ghost population, one with no sampled genomes;
+- look for old structure or admixture without assuming who the sources were;
+- check whether the sources you would name in a supervised run come out of
+  the data by themselves.
+
+The components have no names and come in no particular order: compare their
+rates with the references in `coal.txt` to see what each one is. They
+describe the strongest signal in the time range, which need not be the event
+you had in mind. See also [Old admixture](#old-admixture) and
+[Number of components](#number-of-components).
+
+### Supervised
+
+There is one component per population in `sources`, with its rates fixed to
+that population's genome-wide rates. Only the proportions are learned.
+
 ```yaml
       - name: hybrids
         # ... files and targets as usual
@@ -93,7 +128,19 @@ Each analysis:
         sources: [PopA, PopB]
 ```
 
-In supervised mode the module estimates the rates between each source and
+Use it to
+
+- infer local ancestry in hybrids or recently admixed populations whose
+  sources are sampled;
+- measure and date gene flow from a particular sampled population, also when
+  it contributed little;
+- study one event without the fit drifting to another, such as an older one.
+
+It always divides the genome among the sources you name, so ancestry from a
+population you left out is given to one of them. If you suspect that, run
+unsupervised mode too.
+
+The module estimates the rates between each source and
 every reference population from the same trees, over all chromosomes: it runs
 GhostCatcher with one component on `source_individuals` individuals of the
 source. Things to know:
