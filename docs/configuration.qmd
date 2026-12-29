@@ -55,6 +55,7 @@ given per analysis, which wins.
 | `release` | v.1.0.0 | the GhostCatcher release: `url`, `sha256`, and `archive`, a copy to use instead of downloading |
 | `relate_lib` | commit 9a7e703 | the version of relate_lib whose converter is built when an analysis has `anc` and `mut`: `url`, `sha256`, `archive` |
 | `resources` | | gwf options per step for all analyses |
+| `notebooks` | `true` | run the module's standard notebooks for each analysis (gwf options: the step `notebooks`) |
 | `analyses` | required | list of analyses, below |
 
 Each analysis:

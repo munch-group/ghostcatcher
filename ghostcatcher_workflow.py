@@ -112,7 +112,7 @@ UNNUMBERED = 101
 
 _RESOURCES = {
     "type": "object", "additionalProperties": False,
-    "properties": {step: gm.RESOURCES_SCHEMA for step in STEPS},
+    "properties": {step: gm.RESOURCES_SCHEMA for step in (*STEPS, "notebooks")},
 }
 
 #: Settings given for the module as a whole and overridable per analysis.
@@ -226,6 +226,7 @@ SCHEMA = {
         **_SETTINGS,
         "resources": {**_RESOURCES,
                       "description": "gwf options per step for all analyses"},
+        "notebooks": gm.NOTEBOOKS_SCHEMA,
         "analyses": {
             "type": "array", "minItems": 1,
             "items": {
@@ -864,6 +865,9 @@ def build(gwf, config, *, prefix=DEFAULT_PREFIX, output_dir=DEFAULT_OUTPUT_DIR,
     <prefix>_<step>_<A>[_<S>][_<C>], <prefix>_em_<A>_k<K>,
     <prefix>_dating_<A>_k<K>_<MODEL>, <prefix>_cv_<A>_k<K>.
 
+    `notebooks` (`notebook`) runs the module's standard notebooks for each
+    analysis: {output_dir}/notebooks/{analysis}/nb01_summary.ipynb, ...
+
     `config` is the module's section of analyses.yml (see SCHEMA). Target
     names start with `prefix`. `run_prefix` replaces the command prefix that
     runs the tools in this module's pixi `tool` environment.
@@ -952,16 +956,20 @@ def build(gwf, config, *, prefix=DEFAULT_PREFIX, output_dir=DEFAULT_OUTPUT_DIR,
             extra = f" --load_props '{' '.join(map(str, analysis['proportions']))}'"
         shared = _shared_args(settings, build_name, *options)
 
+        fits, dates, compared = {}, {}, None
         main_stats = statistics("stats", (), labelled, shared, rates_file, "stats")
         for k in clusters:
             result = add("em", analysis, (name, f"k{k}"), em, program, maps, main_stats,
                          em_trees, labelled, numbers, k, sources, rates_file,
                          m.path(name, f"k{k}"), shared, extra, settings)
+            fits[f"k{k}"] = result
+            dates[f"k{k}"] = {}
             for model in settings["dating"]:
-                add("dating", analysis, (name, f"k{k}", model), dating, programs,
+                dates[f"k{k}"][model] = add(
+                    "dating", analysis, (name, f"k{k}", model), dating, programs,
                     result["local_ancestry"], numbers, model, build_name,
                     analysis["haploid"], m.path(name, f"k{k}", f"dating_{model}"),
-                    settings["dating_args"])
+                    settings["dating_args"])["table"]
 
         if analysis["cross_validation"]:
             cv_stats = main_stats if not settings["hmm"] else statistics(
@@ -971,8 +979,17 @@ def build(gwf, config, *, prefix=DEFAULT_PREFIX, output_dir=DEFAULT_OUTPUT_DIR,
                     labelled, numbers, k, analysis["cross_validation"]["test_chromosomes"],
                     m.path(name, "cv", f"k{k}.tsv"), independent, settings)["scores"]
                 for k in analysis["cross_validation"]["num_clusters"]]
-            add("cv_summary", analysis, (name,), cv_summary, scores,
-                m.path(name, "cv", "cross_validation.tsv"))
+            compared = add("cv_summary", analysis, (name,), cv_summary, scores,
+                           m.path(name, "cv", "cross_validation.tsv"))["table"]
+
+        targets["notebooks"] += m.notebooks(analysis, {
+            "nb01_summary.ipynb": {
+                "poplabels": analysis["poplabels"],
+                "mask_regions": analysis["mask_regions"],
+                **{key: {k: fit[key] for k, fit in fits.items()}
+                   for key in ("local_ancestry", "summary", "coal")},
+                "dating": dates, "cross_validation": compared},
+        }, memory="4g", walltime="00:30:00")
 
     for analysis in m.config["analyses"]:
         add_analysis(analysis)
